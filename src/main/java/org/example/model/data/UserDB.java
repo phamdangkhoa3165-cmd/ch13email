@@ -13,8 +13,8 @@ public final class UserDB {
     public static void insert(User user) {
         EntityManager em = DBUtil.getEmFactory().createEntityManager();
         EntityTransaction transaction = em.getTransaction();
-        transaction.begin();
         try {
+            transaction.begin();
             em.persist(user);
             transaction.commit();
         } catch (RuntimeException exception) {
@@ -43,5 +43,16 @@ public final class UserDB {
 
     public static boolean emailExists(String email) {
         return selectUser(email) != null;
+    }
+
+    public static long countUsers() {
+        EntityManager em = DBUtil.getEmFactory().createEntityManager();
+        try {
+            TypedQuery<Long> query = em.createQuery(
+                    "SELECT COUNT(u) FROM User u", Long.class);
+            return query.getSingleResult();
+        } finally {
+            em.close();
+        }
     }
 }

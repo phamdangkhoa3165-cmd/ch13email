@@ -41,16 +41,18 @@ public final class DBUtil {
         }
 
         Map<String, Object> properties = new HashMap<>();
-        properties.put("jakarta.persistence.jdbc.driver", "org.postgresql.Driver");
-        properties.put("jakarta.persistence.jdbc.url", setting("DB_URL", "db.url",
-                "jdbc:postgresql://localhost:5432/murach"));
-        properties.put("jakarta.persistence.jdbc.user", setting("DB_USER", "db.user",
-                "postgres"));
         properties.put("jakarta.persistence.jdbc.password", password);
-        properties.put("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect");
-        properties.put("hibernate.hbm2ddl.auto", "validate");
-        properties.put("hibernate.hikari.maximumPoolSize", "10");
-        properties.put("hibernate.hikari.poolName", "ch13email-postgres");
+
+        String url = setting("DB_URL", "db.url", null);
+        if (url != null) {
+            properties.put("jakarta.persistence.jdbc.url", url);
+        }
+
+        String username = setting("DB_USER", "db.user", null);
+        if (username != null) {
+            properties.put("jakarta.persistence.jdbc.user", username);
+        }
+
         return Persistence.createEntityManagerFactory("emailListPU", properties);
     }
 

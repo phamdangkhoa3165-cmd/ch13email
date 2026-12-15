@@ -46,7 +46,7 @@ public class EmailListServlet extends HttpServlet {
         try {
             if (UserDB.emailExists(email)) {
                 request.setAttribute("message",
-                        "This email address already exists.<br>Please enter another email address.");
+                        "This email address already exists.\nPlease enter another email address.");
                 forward(request, response, "/index.jsp");
                 return;
             }

@@ -38,9 +38,9 @@
             <version>6.6.36.Final</version>
         </dependency>
         <dependency>
-            <groupId>com.zaxxer</groupId>
-            <artifactId>HikariCP</artifactId>
-            <version>6.3.3</version>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-hikaricp</artifactId>
+            <version>6.6.36.Final</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
