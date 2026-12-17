@@ -11,6 +11,9 @@
 <body>
     <h1>Thanks for joining our email list</h1>
     <p>Here is the information that you entered:</p>
+    <c:if test="${not empty mailMessage}">
+        <p class="message" role="status"><c:out value="${mailMessage}"/></p>
+    </c:if>
 
     <dl class="email-details">
         <dt>Email:</dt>
