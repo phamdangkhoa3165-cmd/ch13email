@@ -60,6 +60,8 @@ public class EmailListServlet extends HttpServlet {
                         "A welcome email has been sent to " + user.getEmail().trim() + ".");
             } catch (MessagingException | IllegalStateException exception) {
                 getServletContext().log("Unable to send the welcome email.", exception);
+                System.err.println("Unable to send the welcome email: " + exception.getMessage());
+                exception.printStackTrace(System.err);
                 request.setAttribute("mailMessage",
                         "Your registration was saved, but we could not send the confirmation email.");
             }

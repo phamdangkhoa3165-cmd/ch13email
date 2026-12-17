@@ -10,11 +10,24 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.example.model.business.User;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Date;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 public final class MailUtil {
+    private static final Pattern OK_TRUE_PATTERN = Pattern.compile("\"ok\"\\s*:\\s*true");
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
     private MailUtil() {
     }
 
@@ -23,6 +36,74 @@ public final class MailUtil {
             throw new IllegalStateException("Recipient email must not be empty.");
         }
 
+        String recipient = user.getEmail().trim();
+        String scriptUrl = setting("APPS_SCRIPT_URL", "apps.script.url", null);
+        if (scriptUrl != null) {
+            sendViaAppsScript(user, recipient, scriptUrl);
+            return;
+        }
+
+        sendViaSmtp(user, recipient);
+    }
+
+    private static void sendViaAppsScript(User user, String recipient, String scriptUrl)
+            throws MessagingException {
+        String scriptSecret = setting("APPS_SCRIPT_SECRET", "apps.script.secret", null);
+        if (scriptSecret == null) {
+            throw new IllegalStateException(
+                    "Set APPS_SCRIPT_SECRET (or apps.script.secret) when APPS_SCRIPT_URL is set.");
+        }
+
+        URI uri;
+        try {
+            uri = URI.create(scriptUrl);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("APPS_SCRIPT_URL is not a valid URL.", exception);
+        }
+
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalStateException("APPS_SCRIPT_URL must start with https://");
+        }
+
+        String payload = "{"
+                + "\"token\":\"" + escapeJson(scriptSecret) + "\","
+                + "\"to\":\"" + escapeJson(recipient) + "\","
+                + "\"subject\":\"Welcome to our email list\","
+                + "\"body\":\"" + escapeJson(buildBody(user, recipient)) + "\","
+                + "\"senderName\":\"Email List Team\""
+                + "}";
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(uri)
+                .timeout(Duration.ofSeconds(20))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                .build();
+
+        try {
+            HttpResponse<String> response = HTTP_CLIENT.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            String responseBody = response.body() == null ? "" : response.body();
+
+            if (status < 200 || status >= 300) {
+                throw new MessagingException(
+                        "Apps Script HTTP " + status + ": " + previewBody(responseBody));
+            }
+            if (!OK_TRUE_PATTERN.matcher(responseBody).find()) {
+                throw new MessagingException(
+                        "Apps Script rejected request: " + previewBody(responseBody));
+            }
+        } catch (IOException exception) {
+            throw new MessagingException("Failed to reach Apps Script Web App.", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new MessagingException("Apps Script request was interrupted.", exception);
+        }
+    }
+
+    private static void sendViaSmtp(User user, String recipient) throws MessagingException {
         SmtpConfig config = SmtpConfig.load();
         Properties properties = buildSmtpProperties(config);
 
@@ -41,11 +122,11 @@ public final class MailUtil {
         message.setFrom(new InternetAddress(config.from(), true));
         message.setRecipient(
                 Message.RecipientType.TO,
-                new InternetAddress(user.getEmail().trim(), true)
+                new InternetAddress(recipient, true)
         );
         message.setSentDate(new Date());
         message.setSubject("Welcome to our email list", StandardCharsets.UTF_8.name());
-        message.setText(buildBody(user), StandardCharsets.UTF_8.name());
+        message.setText(buildBody(user, recipient), StandardCharsets.UTF_8.name());
 
         Transport.send(message);
     }
@@ -70,19 +151,53 @@ public final class MailUtil {
         return properties;
     }
 
-    private static String buildBody(User user) {
+    private static String buildFullName(User user) {
         String first = safeTrim(user.getFirstName());
         String last = safeTrim(user.getLastName());
-        String fullName = (first + " " + last).trim();
-        if (fullName.isEmpty()) {
-            fullName = "there";
-        }
+        return (first + " " + last).trim();
+    }
 
-        return "Hi " + fullName + ",\n\n"
+    private static String buildBody(User user, String recipient) {
+        String fullName = buildFullName(user);
+        String greeting = fullName.isEmpty() ? "there" : fullName;
+
+        return "Hi " + greeting + ",\n\n"
                 + "Thanks for joining our email list.\n"
-                + "Your registered email address is: " + user.getEmail().trim() + "\n\n"
+                + "Your registered email address is: " + recipient + "\n\n"
                 + "Best regards,\n"
                 + "Email List Team";
+    }
+
+    private static String previewBody(String body) {
+        String trimmed = body.trim().replaceAll("\\s+", " ");
+        if (trimmed.isEmpty()) {
+            return "(empty response)";
+        }
+        return trimmed.length() > 300 ? trimmed.substring(0, 300) + "..." : trimmed;
+    }
+
+    private static String escapeJson(String value) {
+        StringBuilder builder = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '\\' -> builder.append("\\\\");
+                case '"' -> builder.append("\\\"");
+                case '\b' -> builder.append("\\b");
+                case '\f' -> builder.append("\\f");
+                case '\n' -> builder.append("\\n");
+                case '\r' -> builder.append("\\r");
+                case '\t' -> builder.append("\\t");
+                default -> {
+                    if (ch < 0x20) {
+                        builder.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        builder.append(ch);
+                    }
+                }
+            }
+        }
+        return builder.toString();
     }
 
     private static String safeTrim(String value) {
